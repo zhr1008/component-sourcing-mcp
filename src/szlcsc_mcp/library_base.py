@@ -7,6 +7,8 @@ import shutil
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from time import sleep
 from typing import Any, Iterable
 
 from .models import Part
@@ -82,15 +84,32 @@ def load_index(root: str | Path) -> dict[str, Any]:
 
 
 def save_index(root: str | Path, index: dict[str, Any]) -> Path:
-    root_path = Path(root).expanduser().resolve()
-    root_path.mkdir(parents=True, exist_ok=True)
-    index["schema_version"] = SCHEMA_VERSION
-    index["revision"] = int(index.get("revision") or 0) + 1
-    index["updated_at"] = _now()
-    path = root_path / _INDEX_NAME
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(path)
+    return save_catalog_json(_index_path(root), index, SCHEMA_VERSION)
+
+
+def save_catalog_json(path: Path, index: dict[str, Any], schema: int, *, default=None) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    changes = {"schema_version": schema, "revision": int(index.get("revision") or 0) + 1,
+               "updated_at": _now()}
+    temporary = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".tmp", prefix=f".{path.stem}-",
+                                dir=path.parent, delete=False) as stream:
+            temporary = Path(stream.name)
+            json.dump({**index, **changes}, stream, ensure_ascii=False, indent=2, default=default)
+        for attempt in range(4):
+            try:
+                temporary.replace(path)
+                break
+            except PermissionError as error:
+                # Windows scanners may briefly hold either side of the atomic replacement.
+                if getattr(error, "winerror", None) not in {5, 32, 33} or attempt == 3:
+                    raise
+                sleep(0.05 * (attempt + 1))
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    index.update(changes)
     return path
 
 

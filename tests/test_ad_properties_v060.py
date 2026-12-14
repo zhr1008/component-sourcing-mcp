@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -41,6 +42,7 @@ class FakeSchLib:
         return None
 
     def save(self, path):
+        self.registry[str(Path(path).resolve())] = deepcopy(self.symbols)
         Path(path).write_bytes(b"fake-schlib-saved")
 
 
@@ -158,3 +160,25 @@ def test_real_property_apply_creates_backup_and_updates_parameters_only(monkeypa
     assert catalog["symbols"]["symbol:1"]["property_patch"]["applied_count"] > 0
     assert result["symbol_graphics_modified"] is False
     assert result["footprint_links_modified"] is False
+
+
+def test_saved_property_mismatch_never_replaces_original_or_updates_catalog(monkeypatch, tmp_path):
+    schlib = tmp_path / "中文.SchLib"
+    schlib.write_bytes(b"original")
+    root = tmp_path / "catalog"
+    _seed_catalog(root, schlib)
+
+    class LossySchLib(FakeSchLib):
+        def save(self, path):
+            super().save(path)
+            for param in self.registry[str(Path(path).resolve())][0].parameters:
+                if param.name == "SZLCSC Category":
+                    param.text = "??????"
+
+    FakeSchLib.registry = {str(schlib.resolve()): [FakeSymbol("TPR3333-S3TR", [])]}
+    monkeypatch.setitem(sys.modules, "altium_monkey", SimpleNamespace(AltiumSchLib=LossySchLib))
+    result = apply_property_patch(root, dry_run=False)
+    assert result["ok"] is False and result["applied_action_count"] == 0
+    assert "saved parameter differs" in result["failures"][0]["error"]
+    assert schlib.read_bytes() == b"original"
+    assert load_ad_catalog(root)["symbols"]["symbol:1"]["parameters"] == {}

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from collections import Counter
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Iterable
 
-from .ad_catalog import backup_schlib, load_ad_catalog, save_ad_catalog
+from .ad_catalog import _sha256, backup_schlib, load_ad_catalog, save_ad_catalog
 from .ad_utils import normalize_text, resolved_path, selected_ids, utc_now
 from .library_base import LibraryError
 
@@ -231,9 +233,11 @@ def apply_property_patch(
             continue
 
         try:
+            baseline_hash = _sha256(path)
             if backup:
                 backup_paths.append(backup_schlib(path, catalog_root))
             library = AltiumSchLib(path)
+            original_names = Counter(symbol.name for symbol in library.symbols)
             library_actions: list[dict[str, Any]] = []
             for row in symbol_rows:
                 symbol = _find_symbol(library, str(row["symbol"]))
@@ -241,10 +245,25 @@ def apply_property_patch(
                     raise LibraryError(f"symbol not found during apply: {row['symbol']} in {path}")
                 library_actions.extend(_apply_symbol_actions(symbol, row, path))
 
-            # Commit the in-memory changes first. Catalog metadata is updated only
-            # after this save succeeds, so a failed library write cannot claim a
-            # property patch that never reached disk.
-            library.save(path)
+            with TemporaryDirectory(prefix=".schlib-update-", dir=path.parent) as temporary:
+                candidate = Path(temporary) / path.name
+                library.save(candidate)
+                saved = AltiumSchLib(candidate)
+                if Counter(symbol.name for symbol in saved.symbols) != original_names:
+                    raise LibraryError("saved symbol inventory differs from the baseline")
+                for row in symbol_rows:
+                    symbol = _find_symbol(saved, str(row["symbol"]))
+                    if symbol is None:
+                        raise LibraryError(f"symbol missing after save: {row['symbol']}")
+                    parameters = _parameter_objects(symbol)
+                    for action in row["actions"]:
+                        name = action["parameter"]
+                        parameter = parameters.get(normalize_text(name))
+                        if parameter is None or parameter.text != action["new"]:
+                            raise LibraryError(f"saved parameter differs: {row['symbol']} / {name}")
+                if _sha256(path) != baseline_hash:
+                    raise LibraryError("original changed during SchLib update")
+                candidate.replace(path)
             applied_actions.extend(library_actions)
         except Exception as exc:
             failures.append({"library_path": str(path), "error": f"{type(exc).__name__}: {exc}"})
@@ -286,5 +305,5 @@ def apply_property_patch(
         "rescan_recommended": bool(applied_actions),
         "symbol_graphics_modified": False,
         "footprint_links_modified": False,
-        "note": "Only successfully saved SchLib parameter records update catalog metadata. Symbol graphics and footprint implementation links are not replaced.",
+        "note": "Only SchLib candidates with matching saved symbol inventory and property readback update catalog metadata.",
     }

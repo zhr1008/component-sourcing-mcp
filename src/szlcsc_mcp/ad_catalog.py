@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .export_utils import csv_cell
-from .library_base import LibraryError
+from .library_base import LibraryError, save_catalog_json
 
 CATALOG_SCHEMA_VERSION = 1
 CATALOG_FILENAME = "altium-catalog.json"
@@ -80,15 +80,7 @@ def load_ad_catalog(root: str | Path) -> dict[str, Any]:
 
 def save_ad_catalog(root: str | Path, catalog: dict[str, Any]) -> Path:
     root_path = Path(root).expanduser().resolve()
-    root_path.mkdir(parents=True, exist_ok=True)
-    catalog["schema_version"] = CATALOG_SCHEMA_VERSION
-    catalog["revision"] = int(catalog.get("revision") or 0) + 1
-    catalog["updated_at"] = _now()
-    path = root_path / CATALOG_FILENAME
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(catalog, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
-    tmp.replace(path)
-    return path
+    return save_catalog_json(root_path / CATALOG_FILENAME, catalog, CATALOG_SCHEMA_VERSION, default=str)
 
 
 def _sha256(path: Path) -> str:

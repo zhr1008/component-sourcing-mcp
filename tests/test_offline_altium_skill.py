@@ -56,6 +56,53 @@ def test_intlib_lookup_preserves_exact_fields_and_footprint_reference(tmp_path):
     item, = result["components"]
     assert item["footprints"] == ["TEST0603"] and {"name": "Resistance", "value": "100K"} in item["parameters"]
 
+    index = tmp_path / "阻容索引.json"
+    def audit(rows, code):
+        index.write_text(json.dumps(rows), encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, "-B", "-X", "utf8", str(SCRIPT.with_name("query_passive_index.py")),
+             str(index), "--audit-library", str(packed)], capture_output=True, encoding="utf-8", timeout=30,
+        )
+        assert result.returncode == code, result.stderr
+        return json.loads(result.stdout)
+
+    entries = [{"symbol": name, "footprint": "TEST0603"} for name in ("R_10K", "R_100K")]
+    assert audit(entries, 0)["consistent"]
+    delta = audit([entries[0] | {"footprint": "wrong"}, {"symbol": "extra", "footprint": "TEST0603"}], 1)
+    assert delta["library_only"] == [{"symbol": "R_100K", "footprints": ["TEST0603"]}]
+    assert delta["footprint_conflicts"][0]["symbol"] == "R_10K"
+    assert delta["index_only"] == ["extra"]
+
+
+def test_intlib_prefers_original_unicode_parameter_name_and_value():
+    import runpy
+    from types import SimpleNamespace
+
+    saved = runpy.run_path(str(SCRIPT))["saved_unicode"]
+    param = SimpleNamespace(_raw_record={"%UTF8%Name": "通用描述", "%UTF8%Text": "电阻/10kΩ/±1%"})
+    assert saved(param, "NAME", "Í¨ÓÃÃèÊö") == "通用描述"
+    assert saved(param, "TEXT", "???") == "电阻/10kΩ/±1%"
+    assert saved(SimpleNamespace(), "NAME", "Alias") == "Alias"
+
+
+def test_placed_symbol_retains_source_uid_and_inactive_footprint(tmp_path):
+    altium = pytest.importorskip("altium_monkey")
+    sheet = tmp_path / "Placed.SchDoc"
+    doc = altium.AltiumSchDoc()
+    component = doc.add_component("DEMO_PART", designator="U1", x=100, y=100)
+    component.source_library_name = "House.SchLib"
+    component.add_footprint("LOW", library_name="Low.PcbLib", is_current=True)
+    component.add_footprint("HIGH", library_name="High.PcbLib", is_current=False)
+    doc.save(sheet)
+    default = read_saved(sheet, "--designator", "U1")["components"][0]
+    assert "placement" not in default
+    data = read_saved(sheet, "--designator", "U1", "--placement")["components"][0]["placement"]
+    assert data["uid"] and data["source_library"] == "House.SchLib"
+    assert data["library_reference"] == "DEMO_PART"
+    assert {(m["name"], m["datafile_entity0"], m["current"]) for m in data["footprint_choices"]} == {
+        ("LOW", "Low.PcbLib", True), ("HIGH", "High.PcbLib", False),
+    }
+
 
 @pytest.mark.parametrize("kind", ["schdoc", "pcbdoc"])
 def test_reads_saved_component_by_designator(tmp_path, kind):

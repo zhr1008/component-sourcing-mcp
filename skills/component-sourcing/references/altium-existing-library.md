@@ -1,6 +1,6 @@
 # 已有 Altium SchLib/PcbLib 整理（v0.6+）
 
-收到已编译的 `.IntLib` 时，可先运行 `python -X utf8 scripts/inspect_saved.py Standard.IntLib --limit 30` 离线盘点。已知库件名时加 `--component 库件名`，读回库内保存的参数及封装引用。输出保留总条数、匹配条数和截断标志。建立选型索引时，按同版物料清单核对准确 C 号和已验证字段。
+收到已编译的 `.IntLib` 时，可先运行 `python -X utf8 scripts/inspect_saved.py Standard.IntLib --limit 30` 离线盘点。添加 `--component 库件名` 后可按准确库件名读取保存的参数和封装引用，输出包含总条数、匹配条数及截断标志。建立选型索引时，按同版物料清单核对准确 C 号和已验证字段。 [离线检查](altium-assets.md#离线操作-altium-库与已保存工程)
 
 这是**整理用户现有 AD 库**的路径，与 EasyEDA→Altium 新建库不同。
 
@@ -163,7 +163,7 @@ szlcsc_ad_library_property_apply(
 )
 ```
 
-真实 apply 前必须先看 plan/dry-run。
+真实 apply 前先看 plan/dry-run。共享库的目录扫描可以覆盖原库，写入所用 catalog 必须指向授权副本。apply 保存会重新加载候选、核符号清单与拟写参数，并核原文件摘要再替换所指文件。共享库放行还须从候选核旧流保留、中文和符号封装关联，按已安装 `altium-library` 的共享库流程取得写权限。
 
 允许补充：
 

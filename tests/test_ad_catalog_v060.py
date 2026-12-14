@@ -12,6 +12,28 @@ from szlcsc_mcp.ad_enrichment import build_verification_queue
 from szlcsc_mcp.ad_scan import scan_altium_libraries_resilient
 
 
+def test_catalog_save_retries_transient_windows_replace_and_cleans_staging(monkeypatch, tmp_path):
+    original_replace = Path.replace
+    attempts = []
+
+    def replace(path, target):
+        attempts.append(path)
+        if len(attempts) == 1:
+            error = PermissionError("simulated Windows access denied")
+            error.winerror = 5
+            raise error
+        return original_replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", replace)
+    monkeypatch.setattr("szlcsc_mcp.library_base.sleep", lambda duration: None)
+    catalog = ad_catalog.empty_catalog()
+    catalog["symbols"] = {"symbol:1": {"description": "线对板针座"}}
+    ad_catalog.save_ad_catalog(tmp_path, catalog)
+    assert len(attempts) == 2 and attempts[0] == attempts[1]
+    assert load_ad_catalog(tmp_path)["symbols"]["symbol:1"]["description"] == "线对板针座"
+    assert not list(tmp_path.glob("*.tmp"))
+
+
 def test_actual_altium_raw_height_uses_internal_units():
     from szlcsc_mcp.ad_catalog import _pad_row
 

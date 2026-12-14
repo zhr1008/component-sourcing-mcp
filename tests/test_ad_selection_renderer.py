@@ -81,6 +81,31 @@ def reviewed_row(**updates):
     }
 
 
+def test_mating_description_and_ad_parameters_keep_full_complement(tmp_path):
+    row = reviewed_row(
+        component_type="线对板针座", ad_comment="DEMO-2*5",
+        specific_description="线对板针座/2x5P/DEMO-2*5",
+        mating={
+            "housing": {"mpn": "DEMO-2*5-H", "lcsc_code": "C900000002"},
+            "terminal": {"mpn": "DEMO-T", "lcsc_code": "C900000003"},
+            "full_terminal_qty": 10, "unused_pins": ["6"],
+        },
+    )
+    stem, params = tmp_path / "配套", tmp_path / "配套.json"
+    result = run_cli("-", "--output", stem, "--mating-parameters", params, payload={"reviewed": True, "rows": [row]})
+    assert result.returncode == 0, result.stderr
+    part = json.loads(params.read_text(encoding="utf-8"))[0]
+    assert part["parameters"]["Mating Terminal Qty"] == "10"
+    assert part["parameters"]["Mating Terminal Full Qty"] == "10"
+    assert part["parameters"]["Mating Housing MPN"] == "DEMO-2*5-H"
+    assert "压接端子DEMO-T(C900000003)×10" in part["description"]
+    assert "空脚" not in part["description"]
+    assert part["description"] in Table(stem.with_suffix(".html").read_text(encoding="utf-8")).rows[1]
+    row["mating"]["full_terminal_qty"] = 0
+    failed = run_cli("-", "--mating-parameters", tmp_path / "invalid.json", payload={"reviewed": True, "rows": [row]})
+    assert failed.returncode == 2 and "满配端子数" in failed.stderr
+
+
 def test_both_formats_match_with_mixed_rows_and_safe_literal_cells(tmp_path):
     resistor = reviewed_row(
         designator="R1", component_type="贴片电阻", ad_comment="10K", package="0402", purpose="上拉",
@@ -211,3 +236,48 @@ def test_batch_report_handoff_keeps_evidence_and_only_drafts_found_items(tmp_pat
     assert row["specific_description"] == row["ad_comment"] == "待核实"
     assert row["source"]["input_rows"] == [1, 3] and row["source"]["parameters"] == part["parameters"]
     assert run_cli(draft, "--output", tmp_path / "final").returncode != 0
+
+
+def test_source_specs_build_consistent_unicode_fields_and_keep_numeric_product_urls(tmp_path):
+    url = "https://item.szlcsc.com/900000001.html"
+    row = {
+        "component_type": "贴片电容",
+        "source": {
+            "mpn": "TEST-CAP", "brand": "FH(风华)", "package": "0402",
+            "product_url": url, "lcsc_code": C_CODE,
+            "specs": {"name": "贴片电容", "value": "1µF", "voltage": "50V",
+                      "tolerance": "±10%", "grade": "X7R", "extra": ["25℃/1kHz"]},
+        },
+    }
+    stem = tmp_path / "电容选型"
+    payload = {"reviewed": True, "rows": [row]}
+    result = run_cli("-", "--output", stem, "--xlsx", payload=payload)
+    assert result.returncode == 0, result.stderr
+    table = Table(stem.with_suffix(".html").read_text(encoding="utf-8"))
+    assert table.rows == read_spreadsheet(stem.with_suffix(".xlsx"))[1]
+    assert table.rows[1] == [
+        "1uF/50V", C_CODE, "", "0402", "贴片电容/1uF/50V/±10%/X7R/0402",
+        f"贴片电容/1uF/TEST-CAP/50V ±10% X7R 25℃/1kHz/0402/{C_CODE}/FH(风华)", url,
+    ]
+
+    invalid = tmp_path / "rejected"
+    row["product_url"] = url
+    row["source"]["product_url"] = url
+    row["source"]["lcsc_code"] = "C900000002"
+    row["lcsc_code"] = C_CODE
+    bad = run_cli("-", "--output", invalid, payload=payload)
+    assert bad.returncode == 2 and "表格渠道料号" in bad.stderr
+    assert not invalid.with_suffix(".html").exists()
+
+    row["source"]["lcsc_code"] = C_CODE
+    row["product_url"] = row["source"]["product_url"] = "https://example.org/product/C900000002"
+    wrong_link = run_cli("-", "--output", invalid, payload=payload)
+    assert wrong_link.returncode == 2 and "商品页链接与渠道料号不一致" in wrong_link.stderr
+
+
+def test_link_only_writes_no_rendered_table(tmp_path):
+    stem = tmp_path / "只要链接"
+    result = run_cli("-", "--link-only", "--output", stem, payload={"product_url": PRODUCT})
+    assert result.returncode == 0, result.stderr
+    assert stem.with_suffix(".txt").read_text(encoding="utf-8") == PRODUCT + "\n"
+    assert not stem.with_suffix(".html").exists() and not stem.with_suffix(".xlsx").exists()

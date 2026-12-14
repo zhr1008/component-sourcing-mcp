@@ -169,6 +169,37 @@ def test_library_stock_filter_preserves_unknown(requested, expected):
     assert [r["lcsc_code"] for r in search_entries(index, in_stock=requested)] == expected
 
 
+@pytest.mark.parametrize("failures", [1, 4])
+def test_index_replacement_retries_without_publishing_partial_state(monkeypatch, tmp_path, failures):
+    index = load_index(tmp_path)
+    target = save_index(tmp_path, index)
+    original, revision = target.read_bytes(), index["revision"]
+    index["parts"]["C1"] = {"description": "芯片电阻 10kΩ ±1%"}
+    replace = Path.replace
+    attempts = []
+
+    def locked(path, destination):
+        attempts.append(path)
+        assert destination.read_bytes() == original
+        if len(attempts) <= failures:
+            error = PermissionError("simulated Windows access denied")
+            error.winerror = 5
+            raise error
+        return replace(path, destination)
+
+    monkeypatch.setattr(Path, "replace", locked)
+    monkeypatch.setattr("szlcsc_mcp.library_base.sleep", lambda duration: None)
+    if failures == 4:
+        with pytest.raises(PermissionError):
+            save_index(tmp_path, index)
+        assert target.read_bytes() == original and index["revision"] == revision
+    else:
+        save_index(tmp_path, index)
+        assert load_index(tmp_path) == index and index["revision"] == revision + 1
+    assert len(attempts) == min(4, failures + 1) and len(set(attempts)) == 1
+    assert not list(tmp_path.glob("*.tmp"))
+
+
 def test_targeted_repair_preserves_unrelated_records_and_reports_linked_changes(tmp_path):
     root = tmp_path / "lib"
     for code, mpn in (("C1", "SHARED"), ("C2", "OTHER"), ("C3", "SHARED")):

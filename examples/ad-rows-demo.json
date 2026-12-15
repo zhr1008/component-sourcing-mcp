@@ -1,0 +1,24 @@
+{
+  "reviewed": true,
+  "rows": [
+    {
+      "designator": "R1",
+      "purpose": "上拉",
+      "component_type": "贴片电阻",
+      "source": {
+        "mpn": "TEST-0402",
+        "brand": "示例品牌",
+        "lcsc_code": "C900000001",
+        "package": "0402",
+        "product_url": "https://example.org/product/C900000001",
+        "specs": {
+          "name": "贴片电阻",
+          "value": "10kΩ",
+          "power": "100mW",
+          "tolerance": "±1%",
+          "grade": "待核实"
+        }
+      }
+    }
+  ]
+}

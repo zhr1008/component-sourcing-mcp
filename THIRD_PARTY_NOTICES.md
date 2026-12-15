@@ -56,3 +56,7 @@ Test fixtures contain limited product-response samples for regression checks.
 They are historical snapshots rather than current stock, pricing or engineering
 approval. Do not add account cookies, tokens, customer orders, private libraries
 or unrelated personal information to fixtures or public reports.
+
+## 架构图
+
+README 架构图使用 [Lucide](https://lucide.dev/license) 图标。图标版本为 `lucide-static` 1.91.0，保留 [ISC 与 Feather MIT 许可声明](docs/architecture/LICENSE-Lucide.txt)。

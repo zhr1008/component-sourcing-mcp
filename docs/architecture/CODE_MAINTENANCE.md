@@ -4,6 +4,8 @@ SZLCSC MCP should grow by extending clear domain boundaries, not by accumulating
 
 This document defines the maintenance rules used from v0.6.1 onward.
 
+[中文流程图](README.md) · [MCP 工具与必填项](tools.md) · [本地验证](../local-validation.md)
+
 ## 1. General rules
 
 1. Prefer a small, reusable internal helper over repeating `_now`, normalization, path and selection logic in multiple modules.
@@ -82,6 +84,8 @@ only if recovery/hints changed catalog data:
 A no-error scan with no ambiguous footprint names should not require a second SchLib parse or a second catalog revision.
 
 ## 5. Write consistency rules
+
+器件索引和 AD 目录通过 `library_base.save_catalog_json` 写回。先在同一目录写独立临时文件，成功替换目标后再更新内存中的修订与时间。遇到 Windows 短时文件占用仅有限重试，持续失败必须保留原索引并清理临时文件。这条约定只覆盖索引保存，不提供多进程并发合并，也不能替代 SchLib 的备份与读回。
 
 For a SchLib property write:
 

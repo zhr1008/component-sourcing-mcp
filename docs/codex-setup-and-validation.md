@@ -3,6 +3,14 @@
 当前源码构建的 Python distribution 为 `component-sourcing-mcp==0.8.0rc7`，模块为
 `szlcsc_mcp`，两个 CLI 名 `component-sourcing-mcp` 和 `szlcsc-mcp` 均可用。
 
+[主分支用法](../README.md) · [工具与参数](architecture/tools.md) · [不依赖服务的示例](../examples/README.md) · [验收范围](local-validation.md)
+
+`main` 和 `v0.8.0-rc.7` 的包版本字符串目前相同，主分支有更多技能、脚本和保存逻辑。用 Git 安装时记下 `git rev-parse HEAD`，从压缩包安装时保留来源与摘要。只改技能目录不会更新已安装的服务进程。安装后核对当前解释器实际加载的模块。
+
+```powershell
+& '.\.venv\Scripts\python.exe' -X utf8 -c "import sys, szlcsc_mcp, importlib.metadata as m; print(sys.executable); print(szlcsc_mcp.__file__); print(m.version('component-sourcing-mcp'))"
+```
+
 按 [README 的 Windows 安装步骤](../README.md#windows-安装与接入-codex) 创建虚拟环境并安装。
 先用 `python -m pip check` 和
 `importlib.metadata.version('component-sourcing-mcp')` 核对环境，再配置 Codex。
